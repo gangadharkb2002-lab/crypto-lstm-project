@@ -1,0 +1,56 @@
+import streamlit as st
+import yfinance as yf
+from tensorflow.keras.models import load_model
+import numpy as np
+import pandas as pd
+from sklearn.preprocessing import MinMaxScaler
+import plotly.graph_objects as go
+from datetime import datetime
+
+# 1. Page Configuration
+st.set_page_config(page_title="Crypto LSTM Predictor", layout="wide")
+st.title("🚀 Financial Market Predictor (LSTM)")
+st.markdown("This dashboard uses a Deep Learning LSTM model to predict closing prices.")
+
+# 2. Sidebar for User Input
+ticker = st.sidebar.text_input("Enter Ticker (e.g., BTC-USD, ETH-USD, or AAPL)", "BTC-USD")
+start_date = "2020-01-01"
+end_date = datetime.now().strftime("%Y-%m-%d")
+
+# Load the model you saved in Colab
+@st.cache_resource
+def get_model():
+    return load_model('best_model.h5')
+
+model = get_model()
+
+# 3. Fetch Live Data
+data = yf.download(ticker, start=start_date, end=end_date)
+
+if not data.empty:
+    st.subheader(f"Historical Data for {ticker}")
+    st.write(data.tail())
+
+    # 4. Prediction Logic
+    scaler = MinMaxScaler(feature_range=(0,1))
+    # Note: We scale based on the recent year to match training conditions
+    scaled_data = scaler.fit_transform(data[['Close']])
+
+    # Prepare the last 60 days to predict tomorrow
+    if len(scaled_data) >= 60:
+        last_60_days = scaled_data[-60:].reshape(1, 60, 1)
+        prediction_scaled = model.predict(last_60_days)
+        final_price = scaler.inverse_transform(prediction_scaled)
+
+        # 5. Display Results
+        st.metric(label="Predicted Price for Next Trading Day", value=f"${final_price[0][0]:,.2f}")
+
+        # Interactive Chart
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=data.index, y=data['Close'], name="Actual Price", line=dict(color='royalblue')))
+        fig.update_layout(title=f"{ticker} Price History", xaxis_title="Date", yaxis_title="Price (USD)")
+        st.plotly_chart(fig, use_container_width=True)
+    else:
+        st.error("Not enough data to make a prediction. Need at least 60 days of history.")
+else:
+    st.error("Invalid Ticker or No Data Found.")
